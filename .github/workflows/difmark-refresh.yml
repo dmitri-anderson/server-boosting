@@ -1,0 +1,56 @@
+name: Difmark Session Refresh
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+jobs:
+  refresh-session:
+    runs-on: ubuntu-latest
+    outputs:
+      api_response: ${{ steps.call_api.outputs.response }}
+    
+    steps:
+      - name: Call Difmark API
+        id: call_api
+        env:
+          IDENTITY_COOKIE: ${{ secrets.DIFMARK_IDENTITY_FRONTEND }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          # Make the API call and capture response + headers
+          RESPONSE=$(curl -sL -D headers.txt \
+            --request GET \
+            --url 'https://difmark.com/en/site-api/header' \
+            --header "Cookie: _identity-frontend=$IDENTITY_COOKIE" \
+            --header 'X-Requested-With: XMLHttpRequest')
+          
+          # Store response as output
+          echo "response<<EOF" >> $GITHUB_OUTPUT
+          echo "$RESPONSE" >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+          
+          # Extract new cookie if present
+          NEW_COOKIE=$(grep -i 'set-cookie:.*_identity-frontend=' headers.txt | sed -n 's/.*_identity-frontend=\([^;]*\).*/\1/p' | tail -1)
+          
+          if [ -n "$NEW_COOKIE" ]; then
+            # Mask the cookie value in logs
+            echo "::add-mask::$NEW_COOKIE"
+            
+            # Update secret via stdin (not command line)
+            echo -n "$NEW_COOKIE" | gh secret set DIFMARK_IDENTITY_FRONTEND
+            
+            echo "✅ Secret updated with new cookie"
+          else
+            echo "ℹ️ No new cookie received"
+          fi
+          
+          # Securely delete the headers file
+          shred -u headers.txt 2>/dev/null || rm -f headers.txt
+
+      - name: Output Result
+        run: |
+          echo "### API Response" >> $GITHUB_STEP_SUMMARY
+          echo '```json' >> $GITHUB_STEP_SUMMARY
+          echo '${{ steps.call_api.outputs.response }}' | jq . >> $GITHUB_STEP_SUMMARY 2>/dev/null || echo '${{ steps.call_api.outputs.response }}' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
