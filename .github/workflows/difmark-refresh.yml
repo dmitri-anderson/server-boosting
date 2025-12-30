@@ -12,6 +12,9 @@ jobs:
       api_response: ${{ steps.call_api.outputs.response }}
     
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        
       - name: Call Difmark API
         id: call_api
         env:
